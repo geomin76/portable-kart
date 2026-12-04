@@ -116,7 +116,8 @@ test('hub assigns slots, maps Wii Remote axes to DSU, and lets phones reclaim sl
   const fakeSocket = () => {
     const ws = new EventEmitter();
     ws.sent = [];
-    ws.send = (m) => ws.sent.push(JSON.parse(m));
+    ws.echoes = [];
+    ws.send = (m) => (Buffer.isBuffer(m) ? ws.echoes.push(m) : ws.sent.push(JSON.parse(m)));
     ws.close = () => ws.emit('close');
     return ws;
   };
@@ -141,6 +142,14 @@ test('hub assigns slots, maps Wii Remote axes to DSU, and lets phones reclaim sl
   assert.equal(buttons, WII.TWO);
   assert.deepEqual(accel.map((v) => +v.toFixed(3)), [-1, 0.1, 0.2], 'DSU accel = wm (x, z, y)');
   assert.deepEqual(gyro, [1, 3, 2], 'DSU gyro (pitch, yaw, roll) = wm (x, z, y)');
+
+  // Every input packet's sequence number is echoed straight back (ping + prompt TCP ack).
+  const timed = Buffer.alloc(30);
+  timed.writeUInt16LE(0x1234, 2);
+  timed.writeUInt16LE(17, 28);
+  b.emit('message', timed, true);
+  assert.equal(b.echoes.at(-1).readUInt16LE(0), 0x1234);
+  assert.equal(hub.summary()[1].ping, 17);
 
   // Bob drops out, a new phone joins and must not take Bob's seat.
   b.emit('close');

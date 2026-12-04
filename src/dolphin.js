@@ -118,7 +118,21 @@ export function configureDolphin(userDir, { fullscreen }) {
     AutoUpdate: { UpdateTrack: '' },
     Interface: { ConfirmStop: 'False' },
     Display: { Fullscreen: fullscreen ? 'True' : 'False' },
-    Core: { WiimoteContinuousScanning: 'False', WiimoteEnableSpeaker: 'False' },
+    Core: {
+      WiimoteContinuousScanning: 'False',
+      WiimoteEnableSpeaker: 'False',
+      // Show each frame as soon as it's ready instead of pacing it, so a
+      // button press reaches the screen sooner.
+      RushFramePresentation: 'True',
+      SmoothEarlyPresentation: 'False',
+    },
+  });
+
+  // Input lag: present the game's frames immediately (saves about a frame)
+  // and don't wait for the display's refresh.
+  mergeIniFile(path.join(configDir, 'GFX.ini'), {
+    Hardware: { VSync: 'False' },
+    Hacks: { ImmediateXFBEnable: 'True' },
   });
 }
 

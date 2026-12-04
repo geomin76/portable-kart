@@ -40,7 +40,7 @@ for (let i = 0; i < 4; i++) {
   card.className = 'player empty';
   card.style.setProperty('--c', PLAYER_COLORS[i]);
   card.innerHTML = `
-    <div><div class="label">PLAYER ${i + 1}</div><div class="name">Waiting for a phone…</div></div>
+    <div><div class="label">PLAYER ${i + 1} <span class="ping" title="Wi-Fi round trip from the phone"></span></div><div class="name">Waiting for a phone…</div></div>
     <div class="meter" title="Steering"><i></i></div>
     <div class="btns">${BUTTONS.map(([l]) => `<span>${l}</span>`).join('')}</div>`;
   playersEl.append(card);
@@ -52,6 +52,10 @@ function renderPlayers(players) {
     card.classList.toggle('on', Boolean(p));
     card.classList.toggle('empty', !p);
     card.querySelector('.name').textContent = p ? p.name : 'Waiting for a phone…';
+    const ping = card.querySelector('.ping');
+    ping.textContent = p?.ping != null ? `· ${p.ping} ms` : '';
+    // Over ~40 ms round trip the Wi-Fi link itself is adding noticeable lag.
+    ping.classList.toggle('slow', (p?.ping ?? 0) > 40);
     // ±90° of wheel turn spans the meter.
     const tilt = p ? Math.max(-90, Math.min(90, p.tilt)) : 0;
     card.querySelector('.meter i').style.left = `${41 + (tilt / 90) * 41}%`;

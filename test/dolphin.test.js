@@ -34,6 +34,11 @@ test('writes DSU server and Wii Remote bindings, keeping unrelated settings', ()
   assert.equal(main.get('General').get('ISOPath0'), '/games', 'unrelated settings kept');
   assert.equal(main.get('Display').get('Fullscreen'), 'True');
   assert.equal(main.get('Analytics').get('PermissionAsked'), 'True');
+  assert.equal(main.get('Core').get('RushFramePresentation'), 'True');
+
+  const gfx = parseIni(fs.readFileSync(path.join(config, 'GFX.ini'), 'utf8'));
+  assert.equal(gfx.get('Hardware').get('VSync'), 'False');
+  assert.equal(gfx.get('Hacks').get('ImmediateXFBEnable'), 'True');
 });
 
 test('recognises Mario Kart Wii from the disc header', () => {

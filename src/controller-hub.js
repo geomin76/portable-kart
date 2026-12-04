@@ -5,7 +5,8 @@ import { MAX_SLOTS } from './dsu-server.js';
 
 // Binary input packet sent by the phone (little-endian):
 //   u16 buttons, u16 sequence,
-//   f32 accel x/y/z (g), f32 gyro x/y/z (deg/s)
+//   f32 accel x/y/z (g), f32 gyro x/y/z (deg/s),
+//   u16 round-trip time in ms (optional, newer phones)
 // Vectors are already in the Wii Remote's frame: +X left, +Y toward the
 // expansion port, +Z out of the button face (Dolphin's convention).
 export const INPUT_PACKET_BYTES = 28;
@@ -99,13 +100,20 @@ export class ControllerHub extends EventEmitter {
     const gz = data.readFloatLE(24);
     if (![wx, wy, wz, gx, gy, gz].every(Number.isFinite)) return;
 
+    const p = this.players[slot];
+    // Echo the sequence number straight back. Besides letting the phone
+    // measure its ping, the reply carries the TCP acknowledgement at once.
+    // Without it the phone's TCP stack can hold input packets back while it
+    // waits for a delayed ack, which shows up as laggy, bursty steering.
+    p.ws.send(data.subarray(2, 4));
+
     // Dolphin's Wii Remote profile (see dolphin.js) binds the DSU axes so that
     //   DSU accel (x, y, z)        = Wii Remote accel (x, z, y)
     //   DSU gyro (pitch, yaw, roll) = Wii Remote gyro (x, z, y)
     this.dsu.update(slot, buttons, [wx, wz, wy], [gx, gz, gy]);
 
-    const p = this.players[slot];
     p.packets++;
+    if (data.length >= INPUT_PACKET_BYTES + 2) p.ping = data.readUInt16LE(INPUT_PACKET_BYTES);
     // Wheel angle for the dashboard (positive = steering right). Held like a
     // wheel, "up" reads as -X; turning right swings it toward -Y.
     p.tilt = Math.atan2(-wy, -wx) * (180 / Math.PI);
@@ -115,7 +123,7 @@ export class ControllerHub extends EventEmitter {
   /** Snapshot for the dashboard. */
   summary() {
     return this.players.map((p, slot) =>
-      p ? { slot, player: slot + 1, name: p.name, tilt: Math.round(p.tilt), buttons: p.buttons ?? 0 } : null,
+      p ? { slot, player: slot + 1, name: p.name, tilt: Math.round(p.tilt), buttons: p.buttons ?? 0, ping: p.ping ?? null } : null,
     );
   }
 }

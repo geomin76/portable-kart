@@ -116,7 +116,10 @@ function connect() {
   });
 
   ws.addEventListener('message', (e) => {
-    if (typeof e.data !== 'string') return;
+    if (typeof e.data !== 'string') {
+      onEcho(e.data);
+      return;
+    }
     const msg = JSON.parse(e.data);
     if (msg.t === 'welcome') {
       state.slot = msg.slot;
@@ -175,19 +178,36 @@ function banner(text, fadeMs = 0, kind = '') {
 
 // ---------- Sending ----------
 
-const packet = new ArrayBuffer(28);
+const packet = new ArrayBuffer(30);
 const view = new DataView(packet);
+// When each recent packet was sent, by sequence number, to time the laptop's echo.
+const sentAt = new Float64Array(256);
+let ping = 0;
 
 function sendInput() {
   const ws = state.ws;
   if (!ws || ws.readyState !== WebSocket.OPEN || state.slot < 0) return;
   // Don't let a stalled Wi-Fi link queue up stale motion.
   if (ws.bufferedAmount > 512) return;
+  const seq = state.seq++ & 0xffff;
+  sentAt[seq & 0xff] = performance.now();
   view.setUint16(0, state.buttons, true);
-  view.setUint16(2, state.seq++ & 0xffff, true);
+  view.setUint16(2, seq, true);
   state.accel.forEach((v, i) => view.setFloat32(4 + i * 4, v, true));
   state.gyro.forEach((v, i) => view.setFloat32(16 + i * 4, v, true));
+  view.setUint16(28, Math.min(Math.round(ping), 0xffff), true);
   ws.send(packet);
+}
+
+/** The laptop echoes every packet's sequence number; smooth the round trip into a ping. */
+function onEcho(data) {
+  if (data.byteLength < 2) return;
+  const seq = new DataView(data).getUint16(0, true);
+  const sent = sentAt[seq & 0xff];
+  if (!sent) return;
+  const rtt = performance.now() - sent;
+  if (rtt < 0 || rtt > 5000) return;
+  ping = ping ? ping * 0.9 + rtt * 0.1 : rtt;
 }
 
 // Keep Dolphin fed even if motion events pause (e.g. phone lying still on some devices).
@@ -338,30 +358,59 @@ function capture(el, pointerId) {
   }
 }
 
-function setButton(bit, down) {
-  const next = down ? state.buttons | bit : state.buttons & ~bit;
+// Buttons a thumb can roll between without lifting, like the D-pad: sliding
+// from 2 (gas) onto 1 (brake), or across A and B. Before this, a touch stayed
+// on the button it started on, so rolling onto 1 never pressed it.
+// -, Home and + only count where the touch started, so a slide can't pause.
+const ROLLING = new Set(['A', 'B', 'ONE', 'TWO']);
+const DPAD_BITS = BUTTON.UP | BUTTON.DOWN | BUTTON.LEFT | BUTTON.RIGHT;
+const buttons = [...document.querySelectorAll('[data-btn]')];
+/** pointerId -> the button element that touch is pressing now */
+const buttonPointers = new Map();
+
+function rollingButtonAt(e) {
+  const el = document.elementFromPoint(e.clientX, e.clientY)?.closest?.('[data-btn]');
+  return el && ROLLING.has(el.dataset.btn) ? el : null;
+}
+
+function updateButtons() {
+  const down = new Set(buttonPointers.values());
+  let bits = 0;
+  for (const el of buttons) {
+    const on = down.has(el);
+    el.classList.toggle('pressed', on);
+    if (on) bits |= BUTTON[el.dataset.btn];
+  }
+  const next = (state.buttons & DPAD_BITS) | bits;
   if (next === state.buttons) return;
-  if (down) (bit === BUTTON.HOME ? fx.home : fx.press)();
+  const pressed = bits & ~state.buttons;
+  if (pressed & BUTTON.HOME) fx.home();
+  else if (pressed) fx.press();
   state.buttons = next;
   sendInput();
 }
 
-for (const el of document.querySelectorAll('[data-btn]')) {
-  const bit = BUTTON[el.dataset.btn];
-  const active = new Set();
+for (const el of buttons) {
   const release = (e) => {
-    active.delete(e.pointerId);
-    if (active.size === 0) {
-      el.classList.remove('pressed');
-      setButton(bit, false);
-    }
+    if (!buttonPointers.delete(e.pointerId)) return;
+    updateButtons();
   };
   el.addEventListener('pointerdown', (e) => {
     e.preventDefault();
     capture(el, e.pointerId);
-    active.add(e.pointerId);
-    el.classList.add('pressed');
-    setButton(bit, true);
+    buttonPointers.set(e.pointerId, el);
+    updateButtons();
+  });
+  // Captured touches keep reporting here even after leaving the button.
+  el.addEventListener('pointermove', (e) => {
+    const current = buttonPointers.get(e.pointerId);
+    if (!current || !ROLLING.has(current.dataset.btn)) return;
+    // Off every button (e.g. between them) keeps the last one held.
+    const under = rollingButtonAt(e);
+    if (under && under !== current) {
+      buttonPointers.set(e.pointerId, under);
+      updateButtons();
+    }
   });
   el.addEventListener('pointerup', release);
   el.addEventListener('pointercancel', release);

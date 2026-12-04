@@ -222,6 +222,8 @@ h1 { margin: 12px 0 4px; font-size: 28px; letter-spacing: -0.02em; }
   font-size: min(3.6cqw, 1.7cqh);
   font-weight: 600;
   color: var(--muted);
+  /* Taller than its row, so it overlaps the 1 button: let taps through. */
+  pointer-events: none;
 }
 .wheel { width: min(8cqw, 3.6cqh); height: min(8cqw, 3.6cqh); color: var(--player); rotate: 90deg; will-change: transform; }
 .player-name { max-height: 20cqh; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
